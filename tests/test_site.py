@@ -17,10 +17,13 @@ import build_site  # noqa: E402
 def site(tmp_path_factory):
     out = tmp_path_factory.mktemp("site")
     build_site.build_site(str(out))
-    # The social card is a real PNG now, so the site is no longer all text.
+    # The social card is a real PNG now, so the site is no longer all text, and
+    # the generated pages live in directories of their own, which are covered by
+    # tests/test_site_pages.py rather than read as files here.
     return {name: (out / name).read_text(encoding="utf-8")
             for name in os.listdir(out)
-            if not name.endswith((".png", ".jpg", ".webp", ".ico"))}
+            if (out / name).is_file()
+            and not name.endswith((".png", ".jpg", ".webp", ".ico"))}
 
 
 @pytest.fixture(scope="module")

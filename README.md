@@ -34,15 +34,23 @@ the MCP tools call — nothing is calculated in the page.
 The published site builds from the registries:
 
 ```bash
-python3 tax-agent/scripts/build_site.py        # -> _site/ (index, llms.txt, sitemap)
+python3 tax-agent/scripts/build_site.py        # -> _site/
 python3 tax-agent/scripts/smoke_test.py        # check every scenario still behaves
+python3 tax-agent/scripts/notify_indexnow.py   # tell the search engines, after a deploy
 ```
 
-Every capability claim on that page is read from `capabilities/`, `workflows/`,
-`rules/tax/` and the skills' own frontmatter at build time, so the site cannot
-outrun the code — an unavailable engine renders as unavailable rather than
-being quietly dropped. `_site/index.html` is also served at `/site` by the
-dashboard, where its live-scenario panel turns on.
+It writes the landing page, a page per MCP server under `skills/`, a page per
+callable command beneath the server that exposes it, the scripted case
+inventory, a comparison page, and the files search and answer engines read
+(`robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`). Every capability
+claim on every page is read from `capabilities/`, `workflows/`, `rules/tax/`,
+the command registry and the skills' own frontmatter at build time, so the site
+cannot outrun the code — an unavailable engine renders as unavailable rather
+than being quietly dropped, a count typed by hand fails a test, and a section
+that parses to nothing raises instead of publishing an empty heading. The
+sitemap is read from the pages themselves, so adding one announces it too.
+`_site/index.html` is also served at `/site` by the dashboard, where its
+live-scenario panel turns on.
 
 ## What it does today
 
@@ -80,11 +88,12 @@ capabilities/      engine coverage, tool and skill registries
 workflows/         declarative workflow templates
 src/taxagent/      domain, portfolio, tax, decisions, optimization,
                    validation, evidence, coordinator, storage, gateway
-./ plugin.json, .mcp.json, 9 skills, 5 helper agents
+./ plugin.json, .mcp.json, the skills and the helper agents
 rules/tax/         versioned rule packs, manifest, source index
-_site/             generated landing page, llms.txt, sitemap
+_site/             the generated site: landing page, a page per server and
+                   per command, the case inventory, llms.txt, sitemap
 planned-skills/    designed, not enabled — no engine yet
-tests/             194 tests, no network and no model required
+tests/             the suite, no network and no model required
 ```
 
 ## Design rules enforced in code

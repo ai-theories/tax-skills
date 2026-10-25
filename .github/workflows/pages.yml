@@ -60,3 +60,19 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # Tell the IndexNow engines (Bing, Yandex, and DuckDuckGo through Bing) that the
+      # pages changed. The URL list is read from the sitemap, so a page added to the site
+      # is announced with nothing here to touch. A failed notification must not fail the
+      # deploy.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Notify IndexNow
+        continue-on-error: true
+        run: |
+          python -m pip install --disable-pip-version-check 'PyYAML>=6.0'
+          python scripts/notify_indexnow.py
+        env:
+          PYTHONPATH: src

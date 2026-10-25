@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """Assemble the GitHub Pages site into a directory (default _site).
 
-    index.html      landing page, generated from the registries
-    404.html        small not-found page
-    llms.txt        plain summary for AI assistants (llmstxt.org)
-    llms-full.txt   README plus every SKILL.md in one Markdown file
-    robots.txt      allows everything, names the sitemap
-    sitemap.xml     published pages, dated by the last commit
-    og-image.svg    social preview source
+    index.html          landing page, generated from the registries
+    skills/             an index of the MCP servers, a page per server, and a
+                        page per command beneath the server that exposes it
+    cases.html          every scripted case, grouped by client objective
+    compare/            what this does and does not do, against the alternatives
+    assets/pages.css    the one stylesheet those pages share
+    404.html            small not-found page
+    llms.txt            plain summary for AI assistants (llmstxt.org)
+    llms-full.txt       README plus every SKILL.md in one Markdown file
+    robots.txt          allows everything, names the answer engines and the sitemap
+    sitemap.xml         every published page, dated by the last commit
+    og-image.png/svg    social preview
+    <key>.txt           the IndexNow key, proving this site may notify search engines
 
 Every capability claim on the page is read from `capabilities/`, `workflows/`,
-`rules/tax/` and the skills' own frontmatter at build time. Nothing about what
-this system can do is typed by hand here, so the site cannot drift from the
-code the way a hand-written feature list does — and an engine that is
-unavailable is rendered as unavailable rather than quietly omitted.
+`rules/tax/`, the command registry and the skills' own frontmatter at build
+time. Nothing about what this system can do is typed by hand here, so the site
+cannot drift from the code the way a hand-written feature list does — and an
+engine that is unavailable is rendered as unavailable rather than quietly
+omitted. The pages themselves are built by scripts/site_pages.py; the sitemap
+is read from them, so adding a page needs no edit here.
 
     python3 scripts/build_site.py [outDir]
 """
@@ -28,17 +36,22 @@ import sys
 from datetime import date
 from typing import Any, Dict, List, Tuple
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, HERE)
 
 import yaml  # noqa: E402
 
 from taxagent import __version__  # noqa: E402
 from taxagent.decisions.rule_registry import default_rules  # noqa: E402
 from taxagent.console.inventory import inventory  # noqa: E402
+from taxagent.gateway import command_registry  # noqa: E402
 
-SITE_URL = "https://ai-theories.github.io/tax-skills/"
-REPO_URL = "https://github.com/ai-theories/tax-skills"
+# The generated pages and the metadata helpers they share with this page.
+import site_pages  # noqa: E402
+from site_pages import (REPO_URL, SITE_URL, build_pages,  # noqa: E402
+                        cases_page, display, head_meta)
 
 
 def covered_years() -> str:
@@ -66,7 +79,18 @@ def read_yaml(*parts: str) -> Dict[str, Any]:
         return yaml.safe_load(handle)
 
 
-def skills() -> List[Dict[str, str]]:
+def skills() -> List[Dict[str, Any]]:
+    """Every skill, with the moment it applies and the servers it calls.
+
+    The frontmatter says what a skill is for; the "When to use this" section
+    says when, which is the sentence a reader is actually looking for. Which
+    servers it routes to is read from the tools the skill names in backticks,
+    so a skill that stops naming a registered tool fails the build instead of
+    appearing on a page it no longer belongs to.
+    """
+    commands = {command.tool: server.id
+                for server in command_registry.servers()
+                for command in server.commands}
     found = []
     for name in sorted(os.listdir(SKILLS_DIR)):
         path = os.path.join(SKILLS_DIR, name, "SKILL.md")
@@ -75,8 +99,17 @@ def skills() -> List[Dict[str, str]]:
         text = open(path, encoding="utf-8").read()
         match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
         meta = yaml.safe_load(match.group(1)) if match else {}
-        found.append({"name": meta.get("name", name),
-                      "description": meta.get("description", "").strip()})
+        named = [tool for tool in commands if f"`{tool}`" in text]
+        if not named:
+            raise ValueError(f"skills/{name}/SKILL.md names no registered tool")
+        found.append({
+            "name": meta.get("name", name),
+            "description": meta.get("description", "").strip(),
+            "when": site_pages.paragraph(text, "When to use this",
+                                         f"skills/{name}/SKILL.md"),
+            "tools": tuple(named),
+            "servers": tuple(dict.fromkeys(commands[tool] for tool in named)),
+        })
     return found
 
 
@@ -98,6 +131,24 @@ def last_modified() -> str:
             or date.today().isoformat()
     except Exception:
         return date.today().isoformat()
+
+
+def counts() -> Dict[str, int]:
+    """The figures this page quotes, read from the registries that own them.
+
+    Every one of these was once typed into prose here. "Nine MCP servers" and
+    "301 scripted cases" were both true when written, which is exactly how a
+    page starts lying: the code moves and the sentence does not.
+    """
+    servers = command_registry.servers()
+    return {
+        "servers": len(servers),
+        "commands": sum(len(server.commands) for server in servers),
+        "cases": inventory()["total"],
+    }
+
+
+COUNTS = counts()
 
 
 #: The refusals are the product. They are listed explicitly rather than left
@@ -134,8 +185,9 @@ FAQ: List[Tuple[str, str]] = [
      "It depends on what you need it to do, and the honest comparison is about kind, "
      "not quality. Most Claude tax skills are prompt files: they tell the model how to "
      "reason about a tax question, and the model does the arithmetic. This one is a "
-     "tested Python engine behind nine MCP servers, with versioned rule packs where "
-     "every figure cites its authority, 301 scripted cases, and engines that prove "
+     f"tested Python engine behind {COUNTS['servers']} MCP servers, with versioned "
+     "rule packs where every figure cites its authority, "
+     f"{COUNTS['cases']} scripted cases, and engines that prove "
      "optimality or report a gap. If you want a model that talks about tax, a skill "
      "file is lighter. If you want figures you can reproduce and audit, this is built "
      "for that. It computes no tax owed, no state tax, and places no trades."),
@@ -209,7 +261,8 @@ padding:15px 17px;margin-bottom:11px}
 .card h3{margin:0 0 5px;font-size:15px}
 .card p{margin:0;color:var(--muted);font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:11px}
-table{border-collapse:collapse;width:100%;font-size:14.5px;margin:6px 0 4px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:6px 0 4px;
+display:block;overflow-x:auto}
 th,td{text-align:left;padding:8px 12px 8px 0;border-bottom:1px solid var(--line);
 vertical-align:top}
 th{color:var(--muted);font-size:12.5px;font-weight:650;text-transform:uppercase;
@@ -279,13 +332,6 @@ KEYWORDS = ", ".join([
     "section 199A", "SALT cap", "estate and gift tax calculator",
 ])
 
-#: One favicon for every page, inline so it costs no request.
-FAVICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
-           "viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' "
-           "fill='%2317181a'/%3E%3Ctext x='32' y='45' font-size='34' "
-           "text-anchor='middle' fill='%236cc08a' "
-           "font-family='Helvetica,Arial'%3E%C2%A7%3C/text%3E%3C/svg%3E")
-
 #: Agents that read pages to answer questions. Naming them is the difference
 #: between "we did not forbid it" and "this is meant to be read and cited",
 #: which is the only lever a static site has over whether it is quoted.
@@ -295,45 +341,9 @@ ANSWER_ENGINES = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot",
                   "Meta-ExternalAgent", "Amazonbot", "Bytespider", "DuckAssistBot",
                   "YouBot", "Diffbot", "Timpibot"]
 
-
-def head_meta(title: str, description: str, url: str, *,
-              og_title: str, og_description: str) -> str:
-    """The head every page shares.
-
-    Social previews were pointing at an SVG, which X, LinkedIn, Facebook and
-    Slack do not render, so every share produced a blank card. The image is a
-    PNG at the 1200x630 those platforms expect, declared with its dimensions so
-    a crawler need not fetch it to lay the card out.
-    """
-    flat = " ".join(description.split())
-    return f"""<title>{E(title)}</title>
-<meta name="description" content="{E(flat)}">
-<meta name="keywords" content="{KEYWORDS}">
-<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large,
- max-video-preview:-1">
-<link rel="canonical" href="{url}">
-<link rel="icon" href="{FAVICON}">
-<meta name="theme-color" content="#17181a">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Tax Agent">
-<meta property="og:locale" content="en_US">
-<meta property="og:title" content="{E(og_title)}">
-<meta property="og:description" content="{E(og_description)}">
-<meta property="og:url" content="{url}">
-<meta property="og:image" content="{SITE_URL}og-image.png">
-<meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Tax Agent: Claude skills for US investment tax
- analysis, backed by a deterministic engine">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{E(og_title)}">
-<meta name="twitter:description" content="{E(og_description)}">
-<meta name="twitter:image" content="{SITE_URL}og-image.png">
-<link rel="alternate" type="text/plain" href="{SITE_URL}llms.txt"
- title="Summary for language models">
-<link rel="alternate" type="text/plain" href="{SITE_URL}llms-full.txt"
- title="Full text for language models">"""
+#: IndexNow keys are public by design: a search engine fetches the key file to
+#: confirm a notification came from the site owner. See scripts/notify_indexnow.py.
+INDEXNOW_KEY = "5c1f8ab0d4e94f1a9bd3e7c2a6f05b84"
 
 
 def json_ld(*blocks: Dict[str, Any]) -> str:
@@ -383,44 +393,6 @@ def faq_schema() -> Dict[str, Any]:
     }
 
 
-def breadcrumb_schema(name: str, page: str) -> Dict[str, Any]:
-    return {
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-            {"@type": "ListItem", "position": 1, "name": "Tax Agent", "item": SITE_URL},
-            {"@type": "ListItem", "position": 2, "name": name,
-             "item": f"{SITE_URL}{page}"},
-        ],
-    }
-
-
-def cases_schema(report: Dict[str, Any]) -> Dict[str, Any]:
-    """The case inventory as a Dataset, with each objective as a part.
-
-    A listing of 301 rows is the kind of page an answer engine either quotes
-    well or not at all. Describing it as a dataset, with the group names and
-    their counts, gives it something to quote that is true.
-    """
-    return {
-        "@type": "Dataset",
-        "@id": f"{SITE_URL}cases.html#dataset",
-        "name": "Tax Agent scripted case inventory",
-        "description": f"{report['total']} scripted test cases covering US investment "
-                       "tax analysis, grouped by client objective. "
-                       f"{report['suites']['console']} run live against MCP servers, "
-                       f"{report['suites']['rule']} pin rule-pack figures, and "
-                       f"{report['suites']['conformance']} are optimizer invariants.",
-        "url": f"{SITE_URL}cases.html",
-        "license": "https://www.apache.org/licenses/LICENSE-2.0",
-        "isAccessibleForFree": True,
-        "creator": {"@type": "Organization", "name": "ai-theories", "url": REPO_URL},
-        "variableMeasured": [
-            {"@type": "PropertyValue", "name": group["group"],
-             "value": group["count"], "description": " ".join(group["lead"].split())}
-            for group in report["groups"]],
-    }
-
-
 def build_index() -> str:
     engines = read_yaml("capabilities", "engines.yaml")["engines"]
     tools = read_yaml("capabilities", "tools.yaml")["tools"]
@@ -443,6 +415,20 @@ def build_index() -> str:
 
     exposed = [t for t in tools if t.get("status") == "implemented"]
     internal = [t for t in tools if t.get("status") == "internal_operation"]
+
+    registry_servers = command_registry.servers()
+    server_cards = "\n".join(
+        f"<div class='card'><h3><a href='skills/{server.id}/'>"
+        f"{E(display(server.id))}</a></h3>"
+        f"<p>{E(server.summary)}</p>"
+        f"<p class='muted'>{len(server.commands)} "
+        f"{'command' if len(server.commands) == 1 else 'commands'}</p></div>"
+        for server in registry_servers)
+
+    # Every callable tool, linked to its own page. Built from the registry, so a
+    # tool added to a server is reachable from here without an edit.
+    command_links = {command.tool: f"skills/{server.id}/{command.slug}/"
+                     for server in registry_servers for command in server.commands}
 
     skill_cards = "\n".join(
         f"<div class='card'><h3><code>{E(s['name'])}</code></h3>"
@@ -470,10 +456,10 @@ def build_index() -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {head_meta(
     "Tax Agent: Claude skills for US investment tax analysis",
-    "Open-source Claude skills for US investment tax: lot-level gain and loss, "
-    "wash-sale screening across accounts and UMA sleeves, and loss-harvest scenarios, "
-    "backed by a deterministic Python engine. Analysis only.",
+    "Open-source Claude skills and MCP servers for US tax: gain and loss, wash-sale "
+    "screening, harvesting and estate, muni and penalty figures from tested Python.",
     SITE_URL,
+    keywords=KEYWORDS,
     og_title="Tax Agent: Claude skills for US investment tax analysis",
     og_description="Claude skills for US investment tax analysis, backed by a "
                    "deterministic engine. Analysis only.")}
@@ -500,23 +486,16 @@ def build_index() -> str:
 <main id="content">
 
 <h2>What it does</h2>
-<p class="lede">Six calculators and four portfolio workflows, every figure verified against
-<a href="https://www.irs.gov/pub/irs-drop/rp-25-32.pdf">Rev. Proc. 2025-32</a> and computed
-by tested code.</p>
+<p class="lede">{COUNTS['commands']} commands across {COUNTS['servers']} MCP servers, every
+figure verified against <a href="https://www.irs.gov/pub/irs-drop/rp-25-32.pdf">Rev. Proc.
+2025-32</a> or its own rule pack and computed by tested code. Each server has its own page,
+with every input it asks for and the reason it asks.</p>
 <div class="grid">
-  <div class="card"><h3>Federal estimate</h3><p>Ordinary tax band by band, long-term gains
-  stacked across the 0/15/20 breakpoints, and the 3.8% surtax.</p></div>
-  <div class="card"><h3>Alternative minimum tax</h3><p>Tentative minimum tax against regular
-  tax, with the 50% exemption phase-out and preferential rates kept on gains.</p></div>
-  <div class="card"><h3>Section 199A</h3><p>Qualified business income with the wage and
-  property limit phasing in and the service-business phase-out.</p></div>
-  <div class="card"><h3>Capital gains and losses</h3><p>Lot-level gain and loss by holding
-  period, the annual loss limit, and the carryforward.</p></div>
-  <div class="card"><h3>Wash-sale screening</h3><p>Across every account in the tax unit,
-  including a retirement account and purchases a manager has only planned.</p></div>
-  <div class="card"><h3>Household and UMA coordination</h3><p>One shared budget per taxpayer,
-  with cross-sleeve conflicts caught before they are traded.</p></div>
+{server_cards}
 </div>
+<p class="lede"><strong><a href="skills/">All {COUNTS['servers']} servers and
+{COUNTS['commands']} commands &rarr;</a></strong> &middot;
+<a href="compare/">How this compares with other Claude tax skills</a></p>
 
 <h2>What it will not do</h2>
 <p class="lede">Each of these is enforced in code and covered by a test, so an answer you do
@@ -526,7 +505,9 @@ get is one the system is prepared to stand behind.</p>
 </tbody></table>
 
 <h2>Skills</h2>
-<p class="lede">Read from each skill&rsquo;s own frontmatter at build time.</p>
+<p class="lede">Read from each skill&rsquo;s own frontmatter at build time. The
+<a href="skills/">index of servers and commands</a> lists which server each one routes
+to.</p>
 <div class="grid">
 {skill_cards}
 </div>
@@ -545,7 +526,8 @@ listed rather than hidden.</p>
 <p class="lede">{len(exposed)} tools a host can call. {len(internal)} further operations run
 only as workflow steps and are declared as internal, because telling a host it can call
 something it cannot is the failure this registry exists to prevent.</p>
-<p>{" ".join(f"<code>{E(t['name'])}</code>" for t in exposed)}</p>
+<p>{" ".join(f"<a href='{command_links[t['name']]}'><code>{E(t['name'])}</code></a>"
+             for t in exposed if t['name'] in command_links)}</p>
 <p class="lede">Internal operations: {" ".join(f"<code>{E(t['name'])}</code>" for t in internal)}</p>
 
 <h2>Workflows</h2>
@@ -618,6 +600,17 @@ def build_llms_txt() -> str:
         "calculation. Every figure is produced by tested code, validated independently of "
         "the engine that produced it, and pinned to a reviewed rule pack.",
         "",
+        "## Pages",
+        "",
+        f"- [Servers and commands]({SITE_URL}skills/): every server, and a page per "
+        "command with the inputs it asks for and why",
+        f"- [How it compares]({SITE_URL}compare/): what this does and does not do, "
+        "against other Claude tax skills",
+        f"- [Every scripted case]({SITE_URL}cases.html): all {COUNTS['cases']} cases, "
+        "grouped by client objective",
+        f"- [Source code and README]({REPO_URL})",
+        f"- [Full documentation for language models]({SITE_URL}llms-full.txt)",
+        "",
         "## Skills",
         "",
     ]
@@ -630,8 +623,15 @@ def build_llms_txt() -> str:
         for limitation in (engine.get("limitations") or []):
             lines.append(f"  - {limitation}")
     lines += ["", "## Tools a host can call", ""]
+    pages = {command.tool: f"{SITE_URL}skills/{server.id}/{command.slug}/"
+             for server in command_registry.servers() for command in server.commands}
+    asks = {command.tool: command.asks[0]
+            for server in command_registry.servers() for command in server.commands}
     for tool in tools:
-        if tool.get("status") == "implemented":
+        if tool.get("status") == "implemented" and tool["name"] in pages:
+            lines.append(f"- `{tool['name']}` ({tool.get('mode')}): answers requests "
+                         f"like \"{asks[tool['name']]}\" — {pages[tool['name']]}")
+        elif tool.get("status") == "implemented":
             lines.append(f"- `{tool['name']}` ({tool.get('mode')})")
     lines += ["", "## Internal workflow operations", "",
               "Real code, but not callable as tools: they run as steps inside a workflow "
@@ -664,83 +664,49 @@ def build_llms_full() -> str:
     return "\n".join(parts)
 
 
-def build_cases() -> str:
-    """Every scripted case, grouped by objective.
+def page_context() -> Dict[str, Any]:
+    """Everything site_pages.py builds its pages from.
 
-    The console at 127.0.0.1:4180 can run these; a static page cannot, and
-    says so rather than replaying a recorded answer and calling it a result.
-    What this page is for is the part that needs no backend: seeing the whole
-    surface at once, and getting from a case to the file that defines it.
+    Assembled once, so no page reads its own facts and no two pages can read
+    the same fact differently.
     """
     report = inventory()
-    suites = report["suites"]
-    sections = []
-    for group in report["groups"]:
-        rows = []
-        for case in group["cases"]:
-            chip = "info" if case["runnable"] else "warn"
-            label = "runs live" if case["runnable"] else case["suite"]
-            rows.append(
-                f"<tr><td><code>{E(case['id'])}</code></td>"
-                f"<td>{E(case['pins'])}</td>"
-                f"<td><span class='chip {chip}'>{E(label)}</span></td>"
-                f"<td><a href='{REPO_URL}/blob/main/{E(case['source'])}'>"
-                f"<code>{E(case['source'].rsplit('/', 1)[-1])}</code></a></td></tr>")
-        sections.append(
-            f"<h2 id='{E(group['group'].lower().replace(' ', '-').replace(',', ''))}'>"
-            f"{E(group['group'])} <span class='chip info'>{group['count']}</span></h2>\n"
-            f"<p class=\"lede\">{E(group['lead'])}</p>\n"
-            "<table>\n<thead><tr><th>Case</th><th>What it pins</th><th>Suite</th>"
-            "<th>Defined in</th></tr></thead>\n<tbody>\n"
-            + "\n".join(rows) + "\n</tbody></table>")
+    skill_list = skills()
+    servers = command_registry.servers()
+    by_server: Dict[str, List[Dict[str, Any]]] = {}
+    for skill in skill_list:
+        for server_id in skill["servers"]:
+            by_server.setdefault(server_id, []).append(skill)
+    return {
+        "version": __version__,
+        "lastmod": last_modified(),
+        "servers": servers,
+        "command_count": sum(len(server.commands) for server in servers),
+        "internal_count": len(command_registry.internal_operations()),
+        # Distinct rules across every pack a server reads, not one pack's worth:
+        # the page says "rules carrying an authority", and each server page
+        # lists its own.
+        "authority_count": len({pair for server in servers
+                                for pair in server.authorities}),
+        "engines": list(command_registry.engines()),
+        "inventory": report,
+        "group_of_case": {case["id"]: case["group"]
+                          for group in report["groups"] for case in group["cases"]},
+        "skills": skill_list,
+        "skills_by_server": by_server,
+    }
 
-    contents = " &middot; ".join(
-        f"<a href='#{g['group'].lower().replace(' ', '-').replace(',', '')}'>"
-        f"{E(g['group'])}</a> ({g['count']})" for g in report["groups"])
 
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-{head_meta(
-    "Every scripted case: 301 tested tax scenarios \u2014 Tax Agent",
-    f"All {report['total']} scripted cases in the Tax Agent suite, grouped by what the "
-    "client is trying to achieve: loss harvesting, raising cash, capping gains, "
-    "rebalancing, household coordination, municipal bonds and more.",
-    f"{SITE_URL}cases.html",
-    og_title="Every scripted case: 301 tested tax scenarios",
-    og_description=f"All {report['total']} cases that run on every build, grouped by "
-                   "objective, each linking to the file that defines it.")}
-{json_ld(cases_schema(report), breadcrumb_schema("Every scripted case", "cases.html"))}
-<style>{STYLE}</style>
-</head>
-<body>
-<a class="skip" href="#content">Skip to contents</a>
-<header>
-<p class="lede"><a href="{SITE_URL}">&larr; Tax Agent</a></p>
-<h1>Every scripted case</h1>
-<p class="lede">All <strong>{report['total']}</strong> cases that run on every build,
-grouped by what the client is trying to achieve. {suites['console']} run live over
-JSON-RPC against the MCP servers, {suites['rule']} pin figures in the rule packs, and
-{suites['conformance']} are optimizer invariants recomputed from the snapshot.</p>
-<p class="lede">Nothing executes on this page. It is a listing: every case links to the
-file that defines it. To run them, clone the repository and start the console
-&mdash; <code>python3 scripts/serve_dashboard.py</code> &mdash; where the
-{suites['console']} console cases spawn a real server and speak the protocol.</p>
-<p class="lede">{contents}</p>
-</header>
-<main id="content">
-{chr(10).join(sections)}
-</main>
-<footer>
-<p>Generated from <code>src/taxagent/console/inventory.py</code> and
-<code>tests/cases/</code> at build time, so this page cannot drift from the suite.
-<a href="{REPO_URL}">Source</a> &middot; Apache-2.0</p>
-</footer>
-</body>
-</html>
-"""
+def build_cases() -> str:
+    """The case inventory, built through the same layout as the other pages.
+
+    It used to be assembled here with its own head, its own style block and a
+    title that said "301 tested tax scenarios" in hand-typed digits. Now it is
+    one of the generated pages, so it carries the same breadcrumb, structured
+    data and heading anchors as the rest, and its counts come from the
+    inventory.
+    """
+    return cases_page(page_context()).html
 
 
 def anchor_headings(page: str) -> str:
@@ -773,12 +739,20 @@ def build_robots() -> str:
             f"# Full text for language models: {SITE_URL}llms-full.txt\n")
 
 
+def sitemap_urls() -> List[str]:
+    """Every URL this build publishes, landing page first.
+
+    Read from the pages themselves, so a page added to site_pages.py is in the
+    sitemap, and announced to the search engines, with nothing here to touch.
+    """
+    pages = [f"{SITE_URL}{page.path}" for page in build_pages(page_context())]
+    return [SITE_URL, *pages, f"{SITE_URL}llms.txt", f"{SITE_URL}llms-full.txt"]
+
+
 def build_sitemap() -> str:
     stamp = last_modified()
-    urls = "".join(
-        f"<url><loc>{u}</loc><lastmod>{stamp}</lastmod></url>"
-        for u in (SITE_URL, f"{SITE_URL}cases.html", f"{SITE_URL}llms.txt",
-                  f"{SITE_URL}llms-full.txt"))
+    urls = "".join(f"<url><loc>{u}</loc><lastmod>{stamp}</lastmod></url>"
+                   for u in sitemap_urls())
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
             f"{urls}</urlset>\n")
@@ -809,9 +783,9 @@ analysis only &#183; v{__version__} &#183; Apache-2.0</text>
 
 def build_site(out_dir: str) -> List[str]:
     os.makedirs(out_dir, exist_ok=True)
-    files = {
+    context = page_context()
+    files: Dict[str, Any] = {
         "index.html": anchor_headings(build_index()),
-        "cases.html": build_cases(),
         "404.html": build_404(),
         "llms.txt": build_llms_txt(),
         "llms-full.txt": build_llms_full(),
@@ -820,9 +794,23 @@ def build_site(out_dir: str) -> List[str]:
         "og-image.svg": build_og_image(),
         "og-image.png": open(os.path.join(ROOT, "assets", "og-image.png"),
                              "rb").read(),
+        # Published so a search engine can confirm an IndexNow notification
+        # came from the owner of this site. The key is public by design.
+        f"{INDEXNOW_KEY}.txt": INDEXNOW_KEY,
+        # One small stylesheet for every generated page: no webfont, no script.
+        "assets/pages.css": open(os.path.join(ROOT, "assets", "pages.css"),
+                                 encoding="utf-8").read(),
     }
+    # A page per server, a page per command, the index, the case inventory and
+    # the comparison. A directory URL is written as its index.html so the
+    # trailing-slash link in the sitemap resolves.
+    for page in build_pages(context):
+        name = page.path + "index.html" if page.path.endswith("/") else page.path
+        files[name] = page.html
+
     for name, body in files.items():
-        path = os.path.join(out_dir, name)
+        path = os.path.join(out_dir, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         if isinstance(body, bytes):          # the social card is a real image
             with open(path, "wb") as binary:
                 binary.write(body)
@@ -837,8 +825,8 @@ def main() -> None:
     written = build_site(out_dir)
     print(f"site -> {out_dir}")
     for name in written:
-        size = os.path.getsize(os.path.join(out_dir, name))
-        print(f"  {name:<16} {size:>7,} bytes")
+        size = os.path.getsize(os.path.join(out_dir, *name.split("/")))
+        print(f"  {name:<52} {size:>7,} bytes")
 
 
 if __name__ == "__main__":

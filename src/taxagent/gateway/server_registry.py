@@ -27,13 +27,20 @@ class ServerSpec:
     build: Callable[[], Any]
 
 
+#: The environment a server carrying client data needs. Named once so the
+#: error below, and any page documenting how to start one, cannot disagree
+#: with what the code actually reads.
+IDENTITY_ENV = ("TAXAGENT_TENANT_ID", "TAXAGENT_PRINCIPAL_ID", "TAXAGENT_ACCOUNTS")
+
+
 def _identity() -> Tuple[str, str, List[str]]:
-    tenant_id = os.environ.get("TAXAGENT_TENANT_ID")
-    principal_id = os.environ.get("TAXAGENT_PRINCIPAL_ID")
-    accounts = [a for a in os.environ.get("TAXAGENT_ACCOUNTS", "").split(",") if a]
+    tenant, principal, accounts_var = IDENTITY_ENV
+    tenant_id = os.environ.get(tenant)
+    principal_id = os.environ.get(principal)
+    accounts = [a for a in os.environ.get(accounts_var, "").split(",") if a]
     if not (tenant_id and principal_id and accounts):
         sys.stderr.write(
-            "TAXAGENT_TENANT_ID, TAXAGENT_PRINCIPAL_ID and TAXAGENT_ACCOUNTS must be set. "
+            f"{tenant}, {principal} and {accounts_var} must be set. "
             "This offline server has no identity provider and will not infer a principal.\n")
         raise SystemExit(2)
     return tenant_id, principal_id, accounts

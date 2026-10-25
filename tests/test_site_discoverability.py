@@ -140,10 +140,20 @@ def test_keyboard_users_can_skip_the_header(rendered, name):
 
 
 def test_sitemap_lists_every_html_page_that_is_built(tmp_path):
+    """Every page, including the ones published as a directory index.
+
+    A page at skills/federal/index.html is linked, canonicalised and crawled as
+    skills/federal/, so that is the URL the sitemap has to carry.
+    """
     written = build_site.build_site(str(tmp_path))
     sitemap = open(os.path.join(tmp_path, "sitemap.xml"), encoding="utf-8").read()
     for name in written:
-        if name.endswith(".html") and name != "404.html":
-            expected = build_site.SITE_URL if name == "index.html" else \
-                f"{build_site.SITE_URL}{name}"
-            assert f"<loc>{expected}</loc>" in sitemap, name
+        if not name.endswith(".html") or name == "404.html":
+            continue
+        if name == "index.html":
+            path = ""
+        elif name.endswith("/index.html"):
+            path = name[: -len("index.html")]
+        else:
+            path = name
+        assert f"<loc>{build_site.SITE_URL}{path}</loc>" in sitemap, name
