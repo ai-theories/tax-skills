@@ -329,7 +329,8 @@ def layout(context: Dict[str, Any], *, path: str, title: str, description: str,
   advice.<br>
   <a href="{REPO_URL}">GitHub</a> &middot;
   <a href="{SITE_URL}llms.txt">llms.txt</a> &middot;
-  <a href="{SITE_URL}llms-full.txt">llms-full.txt</a>
+  <a href="{SITE_URL}llms-full.txt">llms-full.txt</a> &middot;
+  <a href="https://ai-theories.github.io/">Part of ai-theories</a>
 </footer>
 </div>
 </body>

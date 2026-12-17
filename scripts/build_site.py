@@ -575,7 +575,8 @@ defines it. Listing only &mdash; running them needs the console above.</p>
   Prepared for review by a licensed professional, who remains responsible for the advice.<br>
   <a href="{REPO_URL}">GitHub</a> &middot;
   <a href="llms.txt">llms.txt</a> &middot;
-  <a href="llms-full.txt">llms-full.txt</a>
+  <a href="llms-full.txt">llms-full.txt</a> &middot;
+  <a href="https://ai-theories.github.io/">Part of ai-theories</a>
 </footer>
 
 </div>
@@ -608,6 +609,8 @@ def build_llms_txt() -> str:
         "against other Claude tax skills",
         f"- [Every scripted case]({SITE_URL}cases.html): all {COUNTS['cases']} cases, "
         "grouped by client objective",
+        "- [ai-theories home](https://ai-theories.github.io/): all ai-theories "
+        "open-source AI finance projects",
         f"- [Source code and README]({REPO_URL})",
         f"- [Full documentation for language models]({SITE_URL}llms-full.txt)",
         "",
