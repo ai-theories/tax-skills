@@ -1,5 +1,7 @@
 # tax-agent
 
+Part of [ai-theories](https://ai-theories.github.io/), open-source AI finance research systems. Project site: [Tax Skills](https://ai-theories.github.io/tax-skills/).
+
 An agent-facing tax analysis plugin backed by a deterministic financial service,
 implementing the TaxAgentPlugin blueprint.
 
